@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Mini Photobooth</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0}
+  html,body{height:100dvh;width:100%;overflow:hidden;background:#0d0d0f;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;user-select:none}
+  body{display:flex;flex-direction:column;align-items:center;padding:calc(env(safe-area-inset-top) + 6px) 12px calc(env(safe-area-inset-bottom) + 10px)}
+
+  /* Header */
+  header{width:100%;max-width:430px;display:flex;justify-content:space-between;align-items:center;flex:0 0 auto;padding-bottom:6px;position:relative;z-index:25}
+  .brand{display:flex;align-items:center;gap:8px}
+  .brand h1{font-size:14px;font-weight:800;letter-spacing:1.4px}
+  .badge{background:#1c1c1e;border:1px solid #2e2e32;color:#a1a1aa;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .btn-more{width:34px;height:34px;border-radius:50%;background:#1c1c1e;border:1px solid #2e2e32;color:#fff;font-size:16px;font-weight:700;letter-spacing:1px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+  .btn-more.open{background:#fff;color:#000;border-color:#fff}
+
+  /* Dropdown Menu (...) */
+  .menu-pop{
+    position:absolute;top:40px;right:0;width:210px;
+    background:rgba(28,28,32,.96);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+    border:1px solid rgba(255,255,255,.14);border-radius:16px;padding:6px;
+    box-shadow:0 16px 40px rgba(0,0,0,.65);
+    display:none;flex-direction:column;gap:4px;
+    animation:menuIn .16s ease-out;
+  }
+  .menu-pop.open{display:flex}
+  @keyframes menuIn{from{opacity:0;transform:translateY(-6px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+  .menu-item{
+    width:100%;background:transparent;border:none;color:#f4f4f5;
+    padding:9px 10px;border-radius:11px;font-size:12.5px;font-weight:600;
+    display:flex;align-items:center;justify-content:space-between;cursor:pointer;
+  }
+  .menu-item:active{background:rgba(255,255,255,.1)}
+  .pill-state{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:99px;background:#2c2c32;color:#a1a1aa}
+  .pill-state.on{background:#30d158;color:#000}
+
+  /* Dedicated 3-Button Layout Bar */
+  .layout-bar{
+    flex:0 0 auto;width:100%;max-width:430px;
+    display:grid;grid-template-columns:repeat(3,1fr);gap:6px;
+    background:#16161a;border:1px solid #26262c;padding:4px;border-radius:14px;
+    margin-bottom:8px;
+  }
+  .lay-btn{
+    background:transparent;border:none;color:#98989f;
+    font-size:12.5px;font-weight:700;padding:6px 0;border-radius:10px;
+    cursor:pointer;transition:background .15s,color .15s;
+  }
+  .lay-btn.active{background:#fff;color:#000}
+
+  /* Stage locked inside remaining viewport height */
+  .stage{flex:1 1 auto;width:100%;max-width:430px;min-height:0;display:flex;align-items:center;justify-content:center;padding:2px 0;overflow:hidden}
+  .frame-preview{
+    --u:0.3px;
+    position:relative;display:flex;flex-direction:column;
+    border-radius:4px;box-shadow:0 12px 34px rgba(0,0,0,.6);
+    background-repeat:repeat;overflow:hidden;
+    transition:background-color .2s,color .2s;
+  }
+
+  .slots{position:relative;width:100%;height:100%;display:grid;min-height:0;z-index:2}
+  .slot{position:relative;background:#111;overflow:hidden;width:100%;height:100%}
+  .frame-preview.bordered-light .slot{box-shadow:0 0 0 calc(var(--u) * 4) #fff}
+  .frame-preview.bordered-cream .slot{box-shadow:0 0 0 calc(var(--u) * 4) #fdf8e8}
+  .frame-preview.bordered-dark .slot{box-shadow:0 0 0 calc(var(--u) * 3) rgba(255,255,255,.32)}
+  .frame-preview.bordered-subtle .slot{box-shadow:0 0 0 calc(var(--u) * 2) rgba(0,0,0,.08)}
+
+  .slot video,.slot img{width:100%;height:100%;object-fit:cover;display:block}
+  .slot video.mirror{transform:scaleX(-1)}
+  .slot .slot-num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:#48484a;font-weight:700;font-family:ui-monospace,Menlo,monospace}
+
+  /* Film Sprockets */
+  .sprocket{position:absolute;top:0;bottom:0;display:none;flex-direction:column;justify-content:space-evenly;align-items:center;z-index:3;pointer-events:none}
+  .sprocket.show{display:flex}
+  .sprocket i{display:block;width:56%;aspect-ratio:.72/1;background:rgba(212,212,216,.88);border-radius:calc(var(--u) * 4)}
+  #film-tag{position:absolute;color:#f59e0b;font-family:ui-monospace,Menlo,monospace;font-weight:700;display:none;z-index:4;pointer-events:none}
+  #film-tag.show{display:block}
+
+  /* Footer Date */
+  #std-footer{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:4}
+  .date-text{font-weight:700;letter-spacing:.22em;text-transform:uppercase;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
+  body.hide-date #std-date{display:none}
+
+  #countdown{position:fixed;inset:0;display:none;align-items:center;justify-content:center;font-size:94px;font-weight:800;color:#fff;text-shadow:0 6px 28px rgba(0,0,0,.78);pointer-events:none;z-index:30}
+  #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .12s;z-index:35}
+
+  /* Bottom 2-Tab Panel (Khung ảnh & Bộ lọc màu) */
+  .controls{flex:0 0 auto;width:100%;max-width:430px;background:#16161a;border:1px solid #26262c;border-radius:18px;padding:7px 9px 9px;margin-top:8px}
+  .tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:7px;background:#0e0e11;padding:3px;border-radius:11px}
+  .tab{background:transparent;border:none;color:#8e8e93;font-size:11.5px;font-weight:700;padding:5px 0;border-radius:8px;cursor:pointer}
+  .tab.active{background:#2c2c32;color:#fff}
+
+  .row{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}
+  .row::-webkit-scrollbar{display:none}
+  .chip{flex:0 0 auto;background:#222228;border:1px solid #32323a;color:#e5e5ea;padding:6px 11px;border-radius:13px;font-size:11.5px;cursor:pointer;display:flex;align-items:center;gap:5px;white-space:nowrap}
+  .chip.active{background:#fff;color:#000;border-color:#fff;font-weight:700}
+  .dot{width:10px;height:10px;border-radius:50%;border:1px solid rgba(128,128,128,.55);flex:0 0 auto}
+
+  /* Shutter Bar */
+  .shutter-bar{flex:0 0 auto;width:100%;max-width:430px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:10px 10px 0}
+  .danger-trigger{
+    justify-self:start;
+    height:38px;padding:0 12px;border-radius:19px;
+    background:rgba(255,69,58,.14);border:1px solid rgba(255,69,58,.42);
+    color:#ff6961;font-size:12px;font-weight:700;
+    cursor:pointer;display:inline-flex;align-items:center;gap:6px;
+    transition:opacity .15s,transform .1s,background .15s;
+  }
+  .danger-trigger:active{transform:scale(.95);background:rgba(255,69,58,.24)}
+  .danger-trigger:disabled{opacity:.25;cursor:default;pointer-events:none}
+  .danger-trigger svg{width:15px;height:15px;flex:0 0 auto}
+
+  #btn-main{
+    justify-self:center;
+    width:62px;height:62px;border-radius:50%;
+    border:3.5px solid #fff;background:transparent;padding:4px;
+    cursor:pointer;display:flex;align-items:center;justify-content:center;
+    transition:all .22s cubic-bezier(.22,1,.36,1);
+  }
+  #btn-main::after{content:"";display:block;width:100%;height:100%;background:#fff;border-radius:50%;transition:transform .1s}
+  #btn-main:active::after{transform:scale(.88)}
+  #btn-main:disabled{opacity:.4}
+
+  #btn-main.ready-save{
+    width:136px;height:48px;border-radius:24px;
+    border:none;background:#0a84ff;padding:0 18px;
+    color:#fff;font-size:14px;font-weight:700;letter-spacing:.3px;
+    box-shadow:0 8px 24px rgba(10,132,255,.45);
+  }
+  #btn-main.ready-save::after{display:none}
+  #btn-main.ready-save:active{transform:scale(.96)}
+
+  /* Modals */
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.68);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);display:none;align-items:center;justify-content:center;z-index:50;padding:14px}
+  .modal.open{display:flex}
+  .modal.bottom{align-items:flex-end}
+
+  .action-sheet{width:100%;max-width:380px;display:flex;flex-direction:column;gap:8px;animation:sheetUp .2s ease-out}
+  @keyframes sheetUp{from{transform:translateY(26px);opacity:0}to{transform:translateY(0);opacity:1}}
+  .as-group{background:rgba(28,28,32,.96);border:1px solid rgba(255,255,255,.12);border-radius:18px;overflow:hidden}
+  .as-title{font-size:11.5px;color:#8e8e93;text-align:center;padding:11px 12px 9px;border-bottom:1px solid rgba(255,255,255,.08)}
+  .as-btn{
+    width:100%;background:transparent;border:none;border-bottom:1px solid rgba(255,255,255,.08);
+    padding:14px 16px;font-size:15px;font-weight:600;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;gap:9px;
+  }
+  .as-btn:last-child{border-bottom:none}
+  .as-btn:active{background:rgba(255,255,255,.08)}
+  .as-btn svg{width:18px;height:18px}
+  .as-retake{color:#ff9f0a}
+  .as-delete{color:#ff453a}
+  .as-cancel{background:rgba(36,36,42,.98);border:1px solid rgba(255,255,255,.12);border-radius:16px;color:#fff;font-weight:700;padding:14px}
+
+  /* Photobooth Dispenser Print Modal */
+  .booth-machine{
+    width:100%;max-width:360px;
+    background:#1b1b1f;border:1px solid rgba(255,255,255,.14);
+    border-radius:26px;padding:16px;text-align:center;
+    box-shadow:0 24px 60px rgba(0,0,0,.75);
+  }
+  .machine-head{font-size:11px;font-weight:700;letter-spacing:1.4px;color:#8e8e93;text-transform:uppercase}
+  .machine-status{font-size:15px;font-weight:700;margin:3px 0 12px;color:#fff}
+
+  .dispenser-slot{
+    width:88%;height:14px;margin:0 auto;
+    background:#050507;border-radius:8px;
+    border:2px solid #2e2e36;
+    box-shadow:inset 0 5px 10px rgba(0,0,0,.95),0 2px 0 rgba(255,255,255,.06);
+    position:relative;z-index:3;
+  }
+  .pickup-tray{
+    width:100%;min-height:260px;max-height:52dvh;
+    margin-top:-7px;padding:14px 12px;
+    background:linear-gradient(180deg,#09090c 0%,#121216 100%);
+    border:1px solid #27272e;border-radius:0 0 18px 18px;
+    box-shadow:inset 0 14px 24px rgba(0,0,0,.7);
+    overflow:hidden;display:flex;align-items:flex-end;justify-content:center;
+    position:relative;
+  }
+  #result-img{
+    max-width:100%;max-height:46dvh;object-fit:contain;
+    border-radius:2px;box-shadow:0 12px 28px rgba(0,0,0,.65);
+    transform:translateY(-115%);opacity:0;
+  }
+  #result-img.printing{animation:printAndDrop 1.45s cubic-bezier(.22,.61,.36,1) forwards}
+  @keyframes printAndDrop{
+    0%  {transform:translateY(-115%);opacity:1}
+    25% {transform:translateY(-82%);opacity:1}
+    52% {transform:translateY(-44%);opacity:1}
+    74% {transform:translateY(-10%);opacity:1}
+    87% {transform:translateY(5px) rotate(-.6deg);opacity:1}
+    94% {transform:translateY(-2px) rotate(.3deg);opacity:1}
+    100%{transform:translateY(0) rotate(0deg);opacity:1}
+  }
+
+  .sheet-actions{display:flex;gap:8px;margin-top:14px}
+  .sheet-btn{flex:1;padding:12px;border-radius:13px;border:none;font-size:14px;font-weight:700;cursor:pointer}
+  .btn-cancel{background:#323238;color:#fff}
+  .btn-save{background:#0a84ff;color:#fff}
+  .btn-save:disabled{opacity:.45}
+</style>
+</head>
+<body class="hide-date">
+
+<header>
+  <div class="brand">
+    <h1>PHOTOBOOTH</h1>
+    <span class="badge" id="shot-count">0/4</span>
+  </div>
+  <button class="btn-more" id="btn-more" aria-label="Tùy chọn">•••</button>
+
+  <div class="menu-pop" id="menu-pop">
+    <button class="menu-item" id="opt-mirror">
+      <span>Lật gương</span>
+      <span class="pill-state on" id="st-mirror">BẬT</span>
+    </button>
+    <button class="menu-item" id="opt-switch">
+      <span>Đổi camera</span>
+      <span class="pill-state" id="st-cam">TRƯỚC</span>
+    </button>
+    <button class="menu-item" id="opt-date">
+      <span>Hiện ngày</span>
+      <span class="pill-state" id="st-date">TẮT</span>
+    </button>
+  </div>
+</header>
+
+<div class="layout-bar" id="layout-bar">
+  <button class="lay-btn" data-id="solo">1×1 Polaroid</button>
+  <button class="lay-btn" data-id="strip4">1×4</button>
+  <button class="lay-btn active" data-id="grid2x2">2×2</button>
+</div>
+
+<div class="stage" id="stage">
+  <div class="frame-preview" id="frame-preview">
+    <div class="slots" id="slots"></div>
+    <div class="sprocket" id="sp-left"></div>
+    <div class="sprocket" id="sp-right"></div>
+    <span id="film-tag">400</span>
+    <div id="std-footer"><span class="date-text" id="std-date">DECEMBER 27</span></div>
+  </div>
+</div>
+
+<div class="controls">
+  <div class="tabs">
+    <button class="tab active" data-tab="frame">Khung ảnh</button>
+    <button class="tab" data-tab="filter">Bộ lọc màu</button>
+  </div>
+  <div class="row" id="opt-row"></div>
+</div>
+
+<div class="shutter-bar">
+  <button class="danger-trigger" id="btn-manage" disabled aria-label="Chụp lại hoặc xóa ảnh">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>
+    </svg>
+    <span>Sửa</span>
+  </button>
+  <button id="btn-main" aria-label="Chụp ảnh"></button>
+  <div></div>
+</div>
+
+<div id="countdown">3</div>
+<div id="flash"></div>
+
+<!-- Action Sheet: Chụp lại 1 tấm / Xóa hết -->
+<div class="modal bottom" id="manage-modal">
+  <div class="action-sheet">
+    <div class="as-group">
+      <div class="as-title" id="as-title">Quản lý ảnh đã chụp</div>
+      <button class="as-btn as-retake" id="act-retake">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>
+        </svg>
+        <span>Chụp lại tấm vừa rồi</span>
+      </button>
+      <button class="as-btn as-delete" id="act-delete">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>
+        </svg>
+        <span>Xóa hết chụp từ đầu</span>
+      </button>
+    </div>
+    <button class="as-btn as-cancel" id="act-cancel">Hủy</button>
+  </div>
+</div>
+
+<!-- Photobooth Dispenser Modal -->
+<div class="modal" id="modal">
+  <div class="booth-machine">
+    <div class="machine-head">PHOTO DISPENSER</div>
+    <div class="machine-status" id="machine-status">Đang in ảnh...</div>
+    <div class="dispenser-slot"></div>
+    <div class="pickup-tray">
+      <img id="result-img" alt="Photobooth strip">
+    </div>
+    <div class="sheet-actions">
+      <button class="sheet-btn btn-cancel" id="btn-close">Chụp mới</button>
+      <button class="sheet-btn btn-save" id="btn-save" disabled>Lưu vào Album</button>
+    </div>
+  </div>
+</div>
+
+<canvas id="canvas" style="display:none"></canvas>
+<video id="video-live" autoplay playsinline muted style="display:none"></video>
+
+<script>
+const MONTHS = ['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER'];
+const now = new Date();
+const DATE_STR = `${MONTHS[now.getMonth()]} ${now.getDate()}`;
+document.getElementById('std-date').textContent = DATE_STR;
+
+const LAYOUTS = [
+  { id:'solo',    name:'1×1 Polaroid', cols:1, rows:1, w:960,  pad:54, gap:0,  slotH:852,  footerH:250 },
+  { id:'strip4',  name:'1×4',          cols:1, rows:4, w:600,  pad:34, gap:20, slotH:1460, footerH:108 },
+  { id:'grid2x2', name:'2×2',          cols:2, rows:2, w:1200, pad:52, gap:26, slotH:1220, footerH:138 }
+];
+
+// === 7 KHUNG (ĐÃ THÊM KHUNG TRẮNG TRƠN) ===
+const FRAMES = [
+  { id:'plainWhite',  name:'Trắng trơn',  dot:'#ffffff', bg:'#ffffff', text:'#18181b', border:'bordered-subtle', kind:'std' },
+  { id:'stars',       name:'Star Y2K',    dot:'#3a271f', bg:'#3a271f', text:'#e4e4e7', border:'bordered-dark',   kind:'std',  pattern:'stars' },
+  { id:'ginghamBlue', name:'Gingham',     dot:'#93c5fd', bg:'#ffffff', text:'#1e3a5f', border:'bordered-light',  kind:'std',  pattern:'ginghamBlue' },
+  { id:'film',        name:'35mm Film',   dot:'#121214', bg:'#121214', text:'#f59e0b', border:'bordered-dark',   kind:'film' },
+  { id:'butterPolka', name:'Chấm bi to',  dot:'#f0c44d', bg:'#fef6d8', text:'#78350f', border:'bordered-cream',  kind:'std',  pattern:'butterPolka' },
+  { id:'matchaPlaid', name:'Caro Matcha', dot:'#86ad72', bg:'#f4f8ef', text:'#2d4a22', border:'bordered-light',  kind:'std',  pattern:'matchaPlaid' },
+  { id:'hearts',      name:'Trái tim',    dot:'#f472b6', bg:'#fff5f8', text:'#9d174d', border:'bordered-light',  kind:'std',  pattern:'hearts' }
+];
+
+const FILTERS = [
+  { id:'natural', name:'iPhone',    css:'contrast(1.03) saturate(1.05)' },
+  { id:'softbw',  name:'Soft B&W',  css:'grayscale(1) brightness(1.04) contrast(1.14)' },
+  { id:'haru',    name:'Haru Cool', css:'brightness(1.06) contrast(0.98) saturate(0.90) hue-rotate(-5deg)' },
+  { id:'ccd',     name:'Retro CCD', css:'brightness(0.98) contrast(1.09) saturate(0.88) sepia(0.14)', grain:true }
+];
+
+let state = { tab:'frame', layout:LAYOUTS[2], frame:FRAMES[0], filter:FILTERS[0], mirror:true, facing:'user', showDate:false, shooting:false };
+let stream = null, shots = [], lastBlob = null;
+
+const stage = document.getElementById('stage');
+const framePreview = document.getElementById('frame-preview');
+const slotsEl = document.getElementById('slots');
+const optRow = document.getElementById('opt-row');
+const shotCountEl = document.getElementById('shot-count');
+const countdownEl = document.getElementById('countdown');
+const flashEl = document.getElementById('flash');
+const btnMain = document.getElementById('btn-main');
+const btnManage = document.getElementById('btn-manage');
+const manageModal = document.getElementById('manage-modal');
+const asTitle = document.getElementById('as-title');
+const modal = document.getElementById('modal');
+const resultImg = document.getElementById('result-img');
+const machineStatus = document.getElementById('machine-status');
+const btnSave = document.getElementById('btn-save');
+const canvas = document.getElementById('canvas');
+const liveSource = document.getElementById('video-live');
+
+// === PATTERN ENGINE ===
+const patternCache = {};
+function drawStar(ctx, cx, cy, outerR, innerR, rot) {
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot);
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = -Math.PI / 2 + i * Math.PI / 5;
+    i === 0 ? ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r) : ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  ctx.closePath(); ctx.fill(); ctx.restore();
+}
+function drawHeart(ctx, cx, cy, s, rot, fill, strokeOnly) {
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot); ctx.scale(s, s);
+  ctx.beginPath();
+  ctx.moveTo(0, 0.35);
+  ctx.bezierCurveTo(-0.55, -0.1, -0.6, -0.6, -0.25, -0.62);
+  ctx.bezierCurveTo(-0.08, -0.63, 0, -0.45, 0, -0.35);
+  ctx.bezierCurveTo(0, -0.45, 0.08, -0.63, 0.25, -0.62);
+  ctx.bezierCurveTo(0.6, -0.6, 0.55, -0.1, 0, 0.35);
+  ctx.closePath();
+  if (strokeOnly) { ctx.strokeStyle = fill; ctx.lineWidth = 0.095; ctx.stroke(); }
+  else { ctx.fillStyle = fill; ctx.fill(); }
+  ctx.restore();
+}
+
+function makePatternCanvas(id) {
+  if (patternCache[id]) return patternCache[id];
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d');
+
+  if (id === 'stars') {
+    c.width = 260; c.height = 260;
+    ctx.fillStyle = '#3a271f'; ctx.fillRect(0, 0, 260, 260);
+    [
+      [44,  48, 26, 11.2, -0.18, '#e4e4e7'],
+      [182, 92, 23, 10.0,  0.24, '#d4d4f7'],
+      [96, 198, 24, 10.4, -0.28, '#f4f4f5']
+    ].forEach(([x,y,ro,ri,rot,col]) => { ctx.fillStyle = col; drawStar(ctx, x, y, ro, ri, rot); });
+  } else if (id === 'ginghamBlue') {
+    c.width = 64; c.height = 64;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = 'rgba(125, 185, 245, 0.34)';
+    ctx.fillRect(0, 0, 32, 64); ctx.fillRect(0, 0, 64, 32);
+  } else if (id === 'butterPolka') {
+    c.width = 92; c.height = 92;
+    ctx.fillStyle = '#fef6d8'; ctx.fillRect(0, 0, 92, 92);
+    ctx.fillStyle = '#f0c44d';
+    [[23,23],[69,69]].forEach(([x,y]) => { ctx.beginPath(); ctx.arc(x, y, 15, 0, Math.PI * 2); ctx.fill(); });
+  } else if (id === 'matchaPlaid') {
+    c.width = 72; c.height = 72;
+    ctx.fillStyle = '#f4f8ef'; ctx.fillRect(0, 0, 72, 72);
+    ctx.fillStyle = 'rgba(134, 173, 114, 0.32)';
+    ctx.fillRect(0, 0, 36, 72); ctx.fillRect(0, 0, 72, 36);
+    ctx.fillStyle = 'rgba(88, 128, 72, 0.25)';
+    ctx.fillRect(52, 0, 3, 72); ctx.fillRect(0, 52, 72, 3);
+  } else if (id === 'hearts') {
+    c.width = 260; c.height = 260;
+    ctx.fillStyle = '#fff5f8'; ctx.fillRect(0, 0, 260, 260);
+    [
+      [48,  52, 44, -0.42, 'rgba(244,114,182,.75)', false],
+      [186, 62, 38,  0.38, 'rgba(219,39,119,.55)',  true],
+      [96, 178, 42,  0.52, 'rgba(251,113,133,.72)', false],
+      [212,202, 36, -0.58, 'rgba(225,29,72,.52)',   false]
+    ].forEach(([x,y,s,r,col,st]) => drawHeart(ctx, x, y, s, r, col, st));
+  }
+  return (patternCache[id] = { canvas: c, url: c.toDataURL(), w: c.width, h: c.height });
+}
+
+function getSpec(layout = state.layout, frame = state.frame) {
+  const w = layout.w, topH = layout.pad, gap = layout.gap, slotH = layout.slotH;
+  const sidePad = frame.kind === 'film' ? Math.round(w * 0.088) : layout.pad;
+  const footerH = layout.footerH;
+  const h = topH + slotH + footerH;
+  return { w, h, topH, sidePad, footerH, gap };
+}
+
+function fitFrame() {
+  const spec = getSpec();
+  const availW = Math.max(120, stage.clientWidth - 6);
+  const availH = Math.max(140, stage.clientHeight - 6);
+  const ratio = spec.w / spec.h;
+  let pxW = availW, pxH = pxW / ratio;
+  if (pxH > availH) { pxH = availH; pxW = pxH * ratio; }
+  const s = pxW / spec.w;
+
+  framePreview.style.width = `${pxW}px`;
+  framePreview.style.height = `${pxH}px`;
+  framePreview.style.setProperty('--u', `${s}px`);
+  framePreview.style.padding = `${spec.topH * s}px ${spec.sidePad * s}px ${spec.footerH * s}px`;
+  slotsEl.style.gap = `${spec.gap * s}px`;
+
+  document.getElementById('std-footer').style.height = `${spec.footerH * s}px`;
+  document.getElementById('std-date').style.fontSize = `${Math.max(20, spec.w * 0.036) * s}px`;
+
+  const spL = document.getElementById('sp-left'), spR = document.getElementById('sp-right');
+  spL.style.width = spR.style.width = `${spec.sidePad * s}px`;
+  spL.style.left = '0'; spR.style.right = '0';
+  const fTag = document.getElementById('film-tag');
+  fTag.style.right = `${spec.sidePad * s}px`;
+  fTag.style.bottom = `${spec.footerH * 0.22 * s}px`;
+  fTag.style.fontSize = `${spec.w * 0.024 * s}px`;
+
+  if (state.frame.pattern) {
+    const p = makePatternCanvas(state.frame.pattern);
+    framePreview.style.backgroundImage = `url(${p.url})`;
+    framePreview.style.backgroundSize = `${p.w * s}px ${p.h * s}px`;
+  } else {
+    framePreview.style.backgroundImage = 'none';
+  }
+}
+
+function applyFrameStyle() {
+  const f = state.frame;
+  framePreview.className = `frame-preview ${f.border || ''}`;
+  framePreview.style.backgroundColor = f.bg;
+  framePreview.style.color = f.text;
+  const isFilm = f.kind === 'film';
+  document.getElementById('sp-left').classList.toggle('show', isFilm);
+  document.getElementById('sp-right').classList.toggle('show', isFilm);
+  document.getElementById('film-tag').classList.toggle('show', isFilm);
+  if (isFilm) {
+    const count = state.layout.id === 'strip4' ? 22 : 14;
+    document.getElementById('sp-left').innerHTML = '<i></i>'.repeat(count);
+    document.getElementById('sp-right').innerHTML = '<i></i>'.repeat(count);
+  }
+  fitFrame();
+}
+
+function renderOptions() {
+  optRow.innerHTML = '';
+  if (state.tab === 'frame') {
+    FRAMES.forEach(f => {
+      const b = document.createElement('button');
+      b.className = 'chip' + (state.frame.id === f.id ? ' active' : '');
+      b.innerHTML = `<span class="dot" style="background:${f.dot}"></span>${f.name}`;
+      b.onclick = () => { state.frame = f; renderOptions(); applyFrameStyle(); };
+      optRow.appendChild(b);
+    });
+  } else {
+    FILTERS.forEach(fl => {
+      const b = document.createElement('button');
+      b.className = 'chip' + (state.filter.id === fl.id ? ' active' : '');
+      b.textContent = fl.name;
+      b.onclick = () => {
+        state.filter = fl; renderOptions();
+        const v = slotsEl.querySelector('video');
+        if (v) v.style.filter = fl.css;
+      };
+      optRow.appendChild(b);
+    });
+  }
+}
+
+function updateActionButtons() {
+  const total = state.layout.cols * state.layout.rows;
+  const done = shots.length >= total;
+  shotCountEl.textContent = `${shots.length}/${total}`;
+  btnManage.disabled = state.shooting || shots.length === 0;
+
+  btnMain.classList.toggle('ready-save', done);
+  btnMain.textContent = done ? 'In & Lưu ảnh' : '';
+  btnMain.setAttribute('aria-label', done ? 'In và lưu ảnh' : 'Chụp ảnh');
+}
+
+function renderStage() {
+  applyFrameStyle();
+  const { cols, rows } = state.layout;
+  const total = cols * rows;
+  slotsEl.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+  slotsEl.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+  slotsEl.innerHTML = '';
+
+  const activeIdx = shots.length < total ? shots.length : -1;
+  for (let i = 0; i < total; i++) {
+    const div = document.createElement('div');
+    div.className = 'slot';
+    if (shots[i]) {
+      const img = document.createElement('img');
+      img.src = shots[i].dataUrl;
+      div.appendChild(img);
+    } else if (i === activeIdx) {
+      const v = document.createElement('video');
+      v.className = state.mirror ? 'mirror' : '';
+      v.autoplay = true; v.playsInline = true; v.muted = true;
+      v.srcObject = stream;
+      v.style.filter = state.filter.css;
+      v.play().catch(() => {});
+      div.appendChild(v);
+    } else {
+      const num = document.createElement('span');
+      num.className = 'slot-num';
+      num.textContent = `0${i + 1}`;
+      div.appendChild(num);
+    }
+    slotsEl.appendChild(div);
+  }
+  updateActionButtons();
+}
+
+// === MENU (...) ===
+const btnMore = document.getElementById('btn-more');
+const menuPop = document.getElementById('menu-pop');
+btnMore.onclick = e => {
+  e.stopPropagation();
+  const open = menuPop.classList.toggle('open');
+  btnMore.classList.toggle('open', open);
+};
+document.addEventListener('click', e => {
+  if (!menuPop.contains(e.target) && e.target !== btnMore) {
+    menuPop.classList.remove('open'); btnMore.classList.remove('open');
+  }
+});
+
+document.getElementById('opt-mirror').onclick = () => {
+  state.mirror = !state.mirror;
+  const st = document.getElementById('st-mirror');
+  st.textContent = state.mirror ? 'BẬT' : 'TẮT';
+  st.classList.toggle('on', state.mirror);
+  const v = slotsEl.querySelector('video');
+  if (v) v.classList.toggle('mirror', state.mirror);
+};
+document.getElementById('opt-switch').onclick = () => {
+  state.facing = state.facing === 'user' ? 'environment' : 'user';
+  state.mirror = state.facing === 'user';
+  document.getElementById('st-cam').textContent = state.facing === 'user' ? 'TRƯỚC' : 'SAU';
+  const stM = document.getElementById('st-mirror');
+  stM.textContent = state.mirror ? 'BẬT' : 'TẮT';
+  stM.classList.toggle('on', state.mirror);
+  startCamera();
+};
+document.getElementById('opt-date').onclick = () => {
+  state.showDate = !state.showDate;
+  document.body.classList.toggle('hide-date', !state.showDate);
+  const st = document.getElementById('st-date');
+  st.textContent = state.showDate ? 'BẬT' : 'TẮT';
+  st.classList.toggle('on', state.showDate);
+};
+
+// === LAYOUT BAR & TABS ===
+document.querySelectorAll('#layout-bar .lay-btn').forEach(b => {
+  b.onclick = () => {
+    if (state.shooting) return;
+    document.querySelectorAll('#layout-bar .lay-btn').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    state.layout = LAYOUTS.find(l => l.id === b.dataset.id);
+    shots = [];
+    renderStage();
+  };
+});
+document.querySelectorAll('.tab').forEach(t => {
+  t.onclick = () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    state.tab = t.dataset.tab;
+    renderOptions();
+  };
+});
+
+// === ACTION SHEET CHỤP LẠI / XÓA HẾT ===
+btnManage.onclick = () => {
+  if (state.shooting || !shots.length) return;
+  const total = state.layout.cols * state.layout.rows;
+  asTitle.textContent = `Đã chụp ${shots.length}/${total} tấm`;
+  manageModal.classList.add('open');
+};
+document.getElementById('act-cancel').onclick = () => manageModal.classList.remove('open');
+manageModal.onclick = e => { if (e.target === manageModal) manageModal.classList.remove('open'); };
+
+document.getElementById('act-retake').onclick = () => {
+  manageModal.classList.remove('open');
+  if (shots.length) { shots.pop(); renderStage(); }
+};
+document.getElementById('act-delete').onclick = () => {
+  manageModal.classList.remove('open');
+  shots = []; renderStage();
+};
+
+// === CAMERA & PIXEL FILTER (FIX SAFARI iOS BỎ QUA ctx.filter) ===
+async function startCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: state.facing, width: { ideal: 1280 }, height: { ideal: 960 } },
+      audio: false
+    });
+    liveSource.srcObject = stream;
+    await liveSource.play().catch(() => {});
+    renderStage();
+  } catch {
+    alert('Không mở được camera. Hãy kiểm tra quyền truy cập camera trong Safari.');
+  }
+}
+
+const clamp = v => v < 0 ? 0 : (v > 255 ? 255 : v | 0);
+
+function applyPixelFilter(ctx, w, h, filterId) {
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+
+  // Cấu hình khớp chuẩn 4 CSS filter
+  const cfg = {
+    natural: { br: 1.00, ct: 1.03, sat: 1.05, sep: 0,    cool: false },
+    softbw:  { br: 1.04, ct: 1.14, sat: 0.00, sep: 0,    cool: false },
+    haru:    { br: 1.06, ct: 0.98, sat: 0.90, sep: 0,    cool: true  },
+    ccd:     { br: 0.98, ct: 1.09, sat: 0.88, sep: 0.14, cool: false }
+  }[filterId] || { br: 1, ct: 1, sat: 1, sep: 0, cool: false };
+
+  const { br, ct, sat, sep, cool } = cfg;
+
+  for (let i = 0; i < d.length; i += 4) {
+    let r = d[i] * br;
+    let g = d[i + 1] * br;
+    let b = d[i + 2] * br;
+
+    if (ct !== 1) {
+      r = (r - 128) * ct + 128;
+      g = (g - 128) * ct + 128;
+      b = (b - 128) * ct + 128;
+    }
+
+    if (sat === 0) {
+      const lum = r * 0.2126 + g * 0.7152 + b * 0.0722;
+      r = g = b = lum;
+    } else if (sat !== 1) {
+      const lum = r * 0.2126 + g * 0.7152 + b * 0.0722;
+      r = lum + (r - lum) * sat;
+      g = lum + (g - lum) * sat;
+      b = lum + (b - lum) * sat;
+    }
+
+    if (cool) {
+      r *= 0.975;
+      b *= 1.04;
+    }
+
+    if (sep > 0) {
+      const sr = r * 0.393 + g * 0.769 + b * 0.189;
+      const sg = r * 0.349 + g * 0.686 + b * 0.168;
+      const sb = r * 0.272 + g * 0.534 + b * 0.131;
+      r = r * (1 - sep) + sr * sep;
+      g = g * (1 - sep) + sg * sep;
+      b = b * (1 - sep) + sb * sep;
+    }
+
+    d[i] = clamp(r);
+    d[i + 1] = clamp(g);
+    d[i + 2] = clamp(b);
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+let grainTile = null;
+function getGrainTile() {
+  if (grainTile) return grainTile;
+  const g = document.createElement('canvas'); g.width = 96; g.height = 96;
+  const gx = g.getContext('2d'), img = gx.createImageData(96, 96);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = 128 + (Math.random() - .5) * 90;
+    img.data[i] = img.data[i+1] = img.data[i+2] = v; img.data[i+3] = 22;
+  }
+  gx.putImageData(img, 0, 0);
+  return (grainTile = g);
+}
+
+function captureOneShot() {
+  const vw = liveSource.videoWidth || 640, vh = liveSource.videoHeight || 480;
+  const c = document.createElement('canvas');
+  c.width = vw; c.height = vh;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+
+  ctx.save();
+  if (state.mirror) { ctx.translate(vw, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(liveSource, 0, 0, vw, vh);
+  ctx.restore();
+
+  // Áp filter trực tiếp lên pixel (hoạt động 100% trên Safari iOS)
+  applyPixelFilter(ctx, vw, vh, state.filter.id);
+
+  if (state.filter.grain) {
+    ctx.save();
+    ctx.fillStyle = ctx.createPattern(getGrainTile(), 'repeat');
+    ctx.fillRect(0, 0, vw, vh);
+    const vg = ctx.createRadialGradient(vw/2, vh/2, Math.min(vw,vh)*0.34, vw/2, vh/2, Math.max(vw,vh)*0.75);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(10,16,18,0.24)');
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, vw, vh);
+    ctx.restore();
+  }
+  return { canvas: c, dataUrl: c.toDataURL('image/jpeg', 0.90) };
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+btnMain.onclick = async () => {
+  if (state.shooting) return;
+  const total = state.layout.cols * state.layout.rows;
+  if (shots.length >= total) {
+    openPrintDispenser();
+    return;
+  }
+  state.shooting = true;
+  btnMain.disabled = true;
+  updateActionButtons();
+
+  countdownEl.style.display = 'flex';
+  for (let s = 3; s >= 1; s--) {
+    countdownEl.textContent = s;
+    await sleep(700);
+  }
+  countdownEl.style.display = 'none';
+  flashEl.style.opacity = '1';
+  shots.push(captureOneShot());
+  await sleep(110);
+  flashEl.style.opacity = '0';
+
+  state.shooting = false;
+  btnMain.disabled = false;
+  renderStage();
+};
+
+// === XUẤT CANVAS & ANIMATION IN ẢNH RƠI XUỐNG KHAY ===
+function buildResultBlob() {
+  return new Promise(resolve => {
+    const f = state.frame, lay = state.layout;
+    const { w, h, topH, sidePad, footerH, gap } = getSpec(lay, f);
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = f.bg; ctx.fillRect(0, 0, w, h);
+    if (f.pattern) {
+      const p = makePatternCanvas(f.pattern);
+      ctx.fillStyle = ctx.createPattern(p.canvas, 'repeat');
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    const cellW = (w - sidePad * 2 - gap * (lay.cols - 1)) / lay.cols;
+    const cellH = (h - topH - footerH - gap * (lay.rows - 1)) / lay.rows;
+
+    shots.forEach((s, idx) => {
+      const r = Math.floor(idx / lay.cols), c = idx % lay.cols;
+      const dx = sidePad + c * (cellW + gap);
+      const dy = topH + r * (cellH + gap);
+
+      if (f.border === 'bordered-light') { ctx.fillStyle = '#fff'; ctx.fillRect(dx - 4, dy - 4, cellW + 8, cellH + 8); }
+      else if (f.border === 'bordered-cream') { ctx.fillStyle = '#fdf8e8'; ctx.fillRect(dx - 4, dy - 4, cellW + 8, cellH + 8); }
+      else if (f.border === 'bordered-dark') { ctx.fillStyle = 'rgba(255,255,255,.32)'; ctx.fillRect(dx - 3, dy - 3, cellW + 6, cellH + 6); }
+      else if (f.border === 'bordered-subtle') { ctx.fillStyle = 'rgba(0,0,0,.08)'; ctx.fillRect(dx - 2, dy - 2, cellW + 4, cellH + 4); }
+
+      const sr = s.canvas.width / s.canvas.height, dr = cellW / cellH;
+      let sx = 0, sy = 0, sw = s.canvas.width, sh = s.canvas.height;
+      if (sr > dr) { sw = s.canvas.height * dr; sx = (s.canvas.width - sw) / 2; }
+      else { sh = s.canvas.width / dr; sy = (s.canvas.height - sh) / 2; }
+      ctx.drawImage(s.canvas, sx, sy, sw, sh, dx, dy, cellW, cellH);
+    });
+
+    if (f.kind === 'film') {
+      const count = lay.id === 'strip4' ? 22 : 14;
+      const holeW = sidePad * 0.56, holeH = holeW / 0.72, step = h / count;
+      ctx.fillStyle = 'rgba(212,212,216,0.88)';
+      for (let i = 0; i < count; i++) {
+        const hy = step * i + (step - holeH) / 2;
+        ctx.beginPath(); ctx.roundRect((sidePad - holeW) / 2, hy, holeW, holeH, 4); ctx.fill();
+        ctx.beginPath(); ctx.roundRect(w - sidePad + (sidePad - holeW) / 2, hy, holeW, holeH, 4); ctx.fill();
+      }
+      ctx.fillStyle = '#f59e0b'; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+      ctx.font = `700 ${Math.round(w * 0.024)}px ui-monospace, Menlo, monospace`;
+      ctx.fillText('400', w - sidePad, h - footerH * 0.22);
+    }
+
+    if (state.showDate) {
+      const fy = h - footerH / 2;
+      const fs = Math.round(Math.max(20, w * 0.036));
+      ctx.fillStyle = f.text;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = `700 ${fs}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+      ctx.letterSpacing = `${Math.round(fs * 0.22)}px`;
+      ctx.fillText(DATE_STR, w / 2, fy + 2);
+      ctx.letterSpacing = '0px';
+    }
+
+    canvas.toBlob(blob => resolve(blob), 'image/png', 0.95);
+  });
+}
+
+async function openPrintDispenser() {
+  btnSave.disabled = true;
+  machineStatus.textContent = 'Đang in ảnh...';
+  resultImg.classList.remove('printing');
+  lastBlob = await buildResultBlob();
+  resultImg.src = URL.createObjectURL(lastBlob);
+  modal.classList.add('open');
+
+  void resultImg.offsetWidth;
+  resultImg.classList.add('printing');
+
+  setTimeout(() => {
+    machineStatus.textContent = 'Ảnh đã rơi vào khay nhận';
+    btnSave.disabled = false;
+  }, 1450);
+}
+
+document.getElementById('btn-close').onclick = () => {
+  modal.classList.remove('open');
+  resultImg.classList.remove('printing');
+  shots = [];
+  renderStage();
+};
+
+btnSave.onclick = async () => {
+  if (!lastBlob) return;
+  const file = new File([lastBlob], `photobooth-${Date.now()}.png`, { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Photobooth' }); return; } catch {}
+  }
+  const a = document.createElement('a');
+  a.href = resultImg.src;
+  a.download = file.name;
+  a.click();
+};
+
+window.addEventListener('resize', fitFrame);
+renderOptions();
+applyFrameStyle();
+startCamera();
+</script>
+</body>
+</html>
